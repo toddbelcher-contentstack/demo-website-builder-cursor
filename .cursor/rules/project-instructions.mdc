@@ -1,0 +1,70 @@
+---
+description: Master project instructions for building Contentstack + Lytics demo websites
+alwaysApply: true
+---
+
+# Demo Website Builder — Project Instructions
+
+Before starting any work, read `CLAUDE.md` in the project root. It contains the complete architecture spec, content modeling patterns, Visual Builder requirements, Lytics event standards, Personalize configuration, and troubleshooting guide.
+
+## Quick Reference
+
+### Discovery Questions
+
+When a user wants to build a demo site, ask:
+
+1. What industry/business type?
+2. Do you have Contentstack credentials? (API key, management token, delivery token, preview token)
+3. Do you have a Lytics account ID?
+4. Any specific pages or features required?
+5. Preferred company name/brand for the demo?
+6. Any reference sites for design inspiration?
+7. Next.js (preferred) or React SPA (Vite)?
+
+### Build Workflow
+
+```bash
+# 1. Verify credentials
+node tools/test-connection.js
+
+# 2-4. Create CMS schema
+node tools/create-taxonomies.js
+node tools/create-global-fields.js
+node tools/create-content-types.js
+
+# 5-7. Seed content
+node tools/seed-content.js
+node tools/seed-pages.js
+node tools/seed-blog.js
+
+# 8-11. Finalize
+node tools/add-design-tokens.js
+node tools/publish-all.js
+node tools/inventory.js
+node tools/test-delivery-api.js
+```
+
+### Environment Name
+
+After setting up `.env.local`, run `node tools/test-connection.js` to verify the environment name. It is NOT always `production` — it may be `local`, `development`, `staging`, etc.
+
+### Key Architecture Rules
+
+- **100% CMS-driven content** — zero hardcoded text, images, or links
+- **Three-layer data architecture** — Components → DataService → ContentstackService → SDK
+- **Visual Builder** — `$` editable tags on ALL content elements, `addEditableTags()` after every fetch
+- **Modular blocks** — pages composed of reusable blocks defined as Global Fields
+- **Lytics tracking** — intent-based event naming, rich context, non-blocking
+- **TypeScript strict mode** with proper interfaces for all content types
+
+### Critical Visual Builder Rules
+
+- `@contentstack/live-preview-utils` must be v4+ (not v2)
+- Use `preview_token` (NOT `management_token`) in live_preview config
+- Include `mode: 'builder'` in `ContentstackLivePreview.init()`
+- Pass `stackSdk: stack` (full SDK object, NOT `stack.config`)
+- Include `stackDetails: { apiKey, environment }`
+- Import `addEditableTags` from `@contentstack/utils` (NOT `Contentstack.Utils`)
+- Every query must call `.includeContentType()` for field mapping
+
+See CLAUDE.md for the complete spec.

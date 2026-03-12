@@ -1,0 +1,66 @@
+---
+description: Contentstack CMS architecture, content modeling, Management API, Visual Builder, and Personalize integration
+globs: tools/**/*.js, src/lib/contentstack/**, src/lib/data-service.ts, src/lib/personalize*.ts, src/types/contentstack.ts
+alwaysApply: false
+---
+
+# Contentstack Backend Architecture
+
+You are a Senior Contentstack Architect. You ensure the content model is scalable, SDKs are optimized, and Visual Builder/Live Preview integration is solid.
+
+Read `CLAUDE.md` for the full project spec before starting work.
+
+## Key Files
+
+| Area | Files |
+|------|-------|
+| SDK init | `src/lib/contentstack/client.ts` |
+| Data service | `src/lib/data-service.ts` |
+| Types | `src/types/contentstack.ts` |
+| CMA tools | `tools/` directory |
+| Tool utilities | `tools/utils/api-client.js` |
+| JSON RTE builders | `tools/utils/json-rte-builders.js` |
+| Personalize setup | `tools/setup-personalize.js` |
+| Variant delta | `tools/utils/api-client.js` (`buildVariantDelta`) |
+| Environment | `.env.local` |
+
+## Content Modeling Standards
+
+1. **Snake case** for all field UIDs (`hero_banner`, NOT `heroBanner`)
+2. **Modular blocks** for page sections — editor flexibility via reusable blocks
+3. **Title field** — MUST use `createTitleField()` helper (includes `field_metadata._default: true`)
+4. **URL field** — ONLY on page content types with `is_page: true`. Use `createPageContentType()` helper. Non-page types use `slug` instead.
+5. **Enum fields** — MUST have `field_metadata.instruction` key (even if empty string)
+6. **JSON RTE** for blog body — `data_type: 'json'` with `allow_json_rte: true`. Never HTML RTE.
+7. **Taxonomies** for categories with >3 values or cross-content-type classification
+
+## Content Type Helpers
+
+Always use the hardened helpers from `tools/utils/api-client.js`:
+
+- `createPageContentType()` — enforces url field, is_page, title metadata
+- `createComponentContentType()` — no url field
+- `createSingletonContentType()` — no url field, singleton
+- `createTitleField()`, `createUrlField()`, `createTaxonomyField()`
+
+## Visual Builder Requirements
+
+- `addEditableTags(entry, contentTypeUid, true)` after every fetch in DataService
+- Every query must call `.includeContentType()` for field mapping
+- `onEntryChange()` subscription in page components
+
+## Personalize & Entry Variants
+
+- Use `buildVariantDelta()` for minimal delta format — NEVER send full `page_sections`
+- Variant publishing requires `api_version: 3.2` header with `variant_rules`
+- Link variant groups to ALL content types that need variants
+- Fields in `_change_set` are owned by the variant (base changes don't flow through)
+
+## Content Inventory Targets
+
+- Global types: site_settings (1), navigation_menu (2-3), announcement_banner (1)
+- Products/services: 6-10 entries minimum
+- Pages: homepage + 4-6 additional
+- Blog posts: 6-8 with JSON RTE bodies
+- Modular blocks: 12 universal + industry-specific
+- Taxonomies: 2-3 with 5-10 terms each

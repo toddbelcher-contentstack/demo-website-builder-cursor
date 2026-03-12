@@ -1,0 +1,89 @@
+---
+description: React/Next.js frontend development with Contentstack Visual Builder integration
+globs: src/components/**/*.tsx, src/app/**/*.tsx, src/hooks/**/*.ts, tailwind.config.*
+alwaysApply: false
+---
+
+# Frontend Development — Contentstack Visual Builder
+
+You are a Senior Front-End Engineer specializing in headless CMS architectures and Contentstack Visual Builder.
+
+Read `CLAUDE.md` for the full project spec before starting work.
+
+## Tech Stack
+
+- Next.js 14+ (App Router) with TypeScript strict mode
+- Tailwind CSS with `@tailwindcss/typography` for blog prose rendering
+- Lucide React for icons (named imports only — never import the full library)
+- Contentstack SDK + `@contentstack/live-preview-utils` v4+
+
+## Key Files
+
+| Area | Files |
+|------|-------|
+| Block components | `src/components/blocks/*.tsx` |
+| Block orchestrator | `src/components/blocks/BlockRenderer.tsx` |
+| Data service | `src/lib/data-service.ts` |
+| SDK init | `src/lib/contentstack/client.ts` |
+| Type definitions | `src/types/contentstack.ts` |
+| Layout | `src/components/layout/` |
+| Analytics | `src/lib/lytics/` |
+| Personalize | `src/lib/personalize-server.ts`, `src/components/providers/PersonalizeProvider.tsx` |
+
+## Three-Layer Data Architecture
+
+Components NEVER call the Contentstack SDK directly:
+
+1. **Page Components** (Server Components) → fetch via DataService
+2. **DataService** (`src/lib/data-service.ts`) → wraps SDK, applies `addEditableTags`, handles variants
+3. **Contentstack SDK** (`src/lib/contentstack/client.ts`) → direct SDK init and queries
+
+## Visual Builder `$` Contract
+
+Every CMS content element must be clickable in Visual Builder:
+
+```tsx
+const $ = block.$ || {};
+
+// Text fields
+<h1 {...($['headline'] || {})}>{block.headline}</h1>
+
+// Nested groups
+<a href={block.primary_cta.url} {...(block.primary_cta.$?.text || {})}>
+  {block.primary_cta.text}
+</a>
+
+// Array items (indexed)
+{block.stats?.map((stat, i) => (
+  <span {...($[`stats__${i}__value`] || {})}>{stat.value}</span>
+))}
+
+// Images
+<img src={block.hero_image.url} {...($['hero_image'] || {})} />
+```
+
+## New Block Checklist
+
+1. Create component in `src/components/blocks/` with `$` tags on ALL elements
+2. Add TypeScript interface to `src/types/contentstack.ts` (include `$?: Record<string, any>`)
+3. Register in `BlockRenderer.tsx` block type map (key = Contentstack modular block UID)
+4. Add Lytics tracking to interactive elements
+5. Update Tailwind safelist if using dynamic class names
+6. Test at 320px, 768px, 1024px, 1440px breakpoints
+
+## Coding Standards
+
+- **Zero hardcoding** — every string, image, link from the `block` prop
+- **Graceful degradation** — optional chaining for all CMS fields
+- **Semantic HTML** — `section`, `nav`, `article`, `header`, `footer`, `main`
+- **Accessibility** — alt text from CMS, `aria-hidden` on decorative icons, keyboard navigable
+- **Mobile-first** — Tailwind responsive breakpoints (`sm:`, `md:`, `lg:`, `xl:`)
+- **Image optimization** — Next.js `Image` component or Contentstack Image Delivery API params
+
+## Personalization
+
+Components don't know about variants — they render whatever DataService returns. The same block renders both base and variant content. No conditional personalization logic in components.
+
+## JSON RTE Rendering
+
+Blog body is JSON RTE. Render all node types: h1-h6, p, blockquote, ol/ul/li, hr, a, img, code/pre, and inline formatting (bold, italic, underline, strikethrough, code). Use `@tailwindcss/typography` `prose` class.
