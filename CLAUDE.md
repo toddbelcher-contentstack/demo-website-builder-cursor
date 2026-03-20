@@ -243,7 +243,7 @@ project-root/
 │   │   └── json-rte-builders.js          # JSON RTE node builder utilities
 │   ├── test-connection.js                # Verify API access
 │   ├── create-taxonomies.js              # Create taxonomies + terms
-│   ├── create-global-fields.js           # Create modular blocks as global fields
+│   ├── create-global-fields.js           # Page SEO + modular blocks as global fields
 │   ├── create-content-types.js           # Create content types (uses helpers)
 │   ├── seed-content.js                   # Seed component entries
 │   ├── seed-pages.js                     # Seed pages with modular blocks
@@ -274,7 +274,15 @@ project-root/
 3. **Taxonomy & References** — Proper categorization and content relationships
 4. **Visual Builder Ready** — Title fields with `_default: true`, URL fields on pages, `$` tags on all elements
 5. **Localization Ready** — All fields localizable, no hardcoded locale logic
-6. **SEO & Metadata** — Every page type includes SEO fields
+6. **SEO & Metadata** — Every **page** type includes SEO via the shared **`page_seo` global field** (not duplicated inline groups on each content type). Default/fallback site metadata uses the same global field on `site_settings`.
+
+### Page SEO global field (`page_seo`)
+
+- **Defined once** in `tools/create-global-fields.js` (same script run as modular blocks).
+- **Schema helper:** `getSEOGlobalFieldSchema()` in `tools/utils/api-client.js` (meta title, description, keywords, OG image, canonical URL, no-index).
+- **On content types:** use `createSEOGlobalFieldReference()` — adds a field with `data_type: 'global_field'` and `reference_to: 'page_seo'` (entry field uid remains `seo` by default).
+- **Delivery API shape:** unchanged for editors — entries still expose `seo: { meta_title, meta_description, ... }`.
+- **`createPageContentType()`** includes this reference automatically. **`site_settings`** uses the same reference for stack-wide defaults (optional per-page overrides on each entry’s `seo` field).
 
 ### Content Type Categories
 
@@ -284,7 +292,7 @@ project-root/
 - site_name, tagline, logo, favicon
 - contact_info group (email, phone, address)
 - social_links group (facebook, twitter, linkedin, instagram)
-- default_seo group (meta_title, meta_description, og_image)
+- **`seo`** — reference to the **`page_seo`** global field (site-wide default SEO; same field group as pages, not a separate inline schema)
 
 **`navigation_menu`**
 - menu_id (unique: `main-nav`, `footer-nav`, `mobile-nav`)
@@ -300,7 +308,7 @@ ALL page types MUST be created using `createPageContentType()` helper, which enf
 - `title` with `field_metadata: { _default: true }` — CRITICAL for Visual Builder
 - `url` field with `field_metadata: { _default: true }` (mandatory, unique) — CRITICAL for Visual Builder routing
 - `page_sections` (modular blocks field) — the page body
-- `seo` group (meta_title, meta_description, og_image, canonical_url, no_index)
+- **`seo`** — reference to the **`page_seo`** global field (`createSEOGlobalFieldReference()`), not an inline duplicate SEO group
 - Options: `is_page: true` with `url_prefix` and `url_pattern`
 
 > **URL Field is SPECIAL:** The `url` field (uid: `url`) MUST ONLY exist on page content types with `is_page: true`. NEVER add a `url` field to component, global, or block content types. Non-page content types that need a URL-like identifier should use `slug` (not `url`).
@@ -335,7 +343,7 @@ Create content types specific to the demo's industry:
 - **SaaS:** `pricing_plan`, `feature`, `integration`, `use_case`
 - **Real Estate:** `property`, `agent`, `neighborhood`
 
-Each should include: title, slug, description, featured_image, category, is_featured, sort_order, SEO fields, and industry-specific fields.
+Each should include: title, slug, description, featured_image, category, is_featured, sort_order, and industry-specific fields. For **page** content types (`is_page: true`), add SEO via `createSEOGlobalFieldReference()`. For non-page product types, add SEO only if the design requires per-item meta tags — prefer the same global field reference for consistency.
 
 ### Modular Block Types
 
@@ -406,6 +414,8 @@ createUrlField()
   enum: { choices: [{ value: 'primary' }, { value: 'secondary' }] }
 }
 ```
+
+**SEO on content types:** Use `createSEOGlobalFieldReference()` (or ensure `createPageContentType()` / `site_settings` schema includes it). Ensure `create-global-fields.js` has been run so global field `page_seo` exists. Do not hand-copy the SEO field group onto each content type.
 
 ---
 
@@ -609,60 +619,168 @@ Before marking any block complete, verify:
 
 ---
 
-## Phase 8: Lytics Analytics Integration
+## Phase 8: Lytics Analytics Integration (Next.js App Router)
 
-### Setup
+### Architecture
 
-Initialize Lytics in the AnalyticsProvider:
+Three files + one provider:
+
+1. **`src/lib/lytics/client.ts`** — Bootstraps the **Lytics v3 stub** and calls `init()` (loads `latest.min.js` from env-based URL).
+2. **`src/lib/lytics/events.ts`** — One internal `send()` helper + exported wrappers (`trackPageView`, `trackCtaClick`, …). All events use `jstag.send({ _e: eventName, ... })` with **snake_case** names.
+3. **`src/components/providers/AnalyticsProvider.tsx`** — Client provider: runs `initLytics()` once on mount; tracks **`page_view`** on `usePathname()` changes (App Router handles SPA navigation — no `history` monkey-patching).
+
+Wrap the app in root `layout.tsx`:
+
+```tsx
+<AnalyticsProvider>{children}</AnalyticsProvider>
+```
+
+### 1. Lytics client (`src/lib/lytics/client.ts`)
+
+Do **not** use `requestIdleCallback`, `history.pushState` / `replaceState` patches, `popstate` listeners, or custom navigation events — Next.js + `usePathname()` cover route changes.
 
 ```typescript
-// lib/lytics/client.ts
+declare global {
+  interface Window {
+    jstag: any;
+  }
+}
+
 export function initLytics() {
   if (typeof window === 'undefined') return;
   const accountId = process.env.NEXT_PUBLIC_LYTICS_ACCOUNT_ID;
   if (!accountId) return;
+  if (window.jstag?.config) return; // prevent double-init
 
-  // Load Lytics JavaScript tag asynchronously
-  !function(){
-    var t = window.jstag || (window.jstag = {});
-    var a: any[] = [];
-    t._q = a;
-    var e = ["init","identify","track","page","entity","mock"];
-    for(var n=0;n<e.length;n++){
-      (function(n){ t[n]=function(){ a.push([n].concat([].slice.call(arguments,0))); }; })(e[n]);
+  (function () {
+    const o: any = window.jstag || (window.jstag = {} as any);
+    let r: any[] = [];
+    function n(e: string) {
+      o[e] = function () {
+        r.push([e, Array.prototype.slice.call(arguments, 0)]);
+      };
     }
-    var i = document.createElement("script");
-    i.async = true;
-    i.src = `//c.lytics.io/api/tag/${accountId}/lio.js`;
-    var o = document.getElementsByTagName("script")[0];
-    if (o && o.parentNode) o.parentNode.insertBefore(i,o);
-  }();
+    n('send');
+    n('mock');
+    n('identify');
+    n('pageView');
+    n('unblock');
+    n('getid');
+    n('setid');
+    n('loadEntity');
+    n('getEntity');
+    n('on');
+    n('once');
+    n('call');
+    o.loadScript = function (src: string, onload: any, onerror: any) {
+      const el = document.createElement('script');
+      el.async = true;
+      el.src = src;
+      el.onload = onload;
+      el.onerror = onerror;
+      const first = document.getElementsByTagName('script')[0];
+      const parent = (first && first.parentNode) || document.head || document.body;
+      const ref = first || parent.lastChild;
+      if (ref != null) parent.insertBefore(el, ref);
+      else parent.appendChild(el);
+      return this;
+    };
+    o.init = function initFn(config: any) {
+      this.config = config;
+      this.loadScript(config.src, function () {
+        if (o.init === initFn) throw new Error('Load error!');
+        o.init(o.config);
+        for (let i = 0; i < r.length; i++) o[r[i][0]].apply(o, r[i][1]);
+        r = undefined as any;
+      });
+      return this;
+    };
+  })();
 
-  window.jstag.init({ cid: accountId, loadid: true });
+  window.jstag.init({
+    src: `https://c.lytics.io/api/tag/${accountId}/latest.min.js`,
+  });
 }
 ```
 
-### Event Tracking Standards
+**Env:** `NEXT_PUBLIC_LYTICS_ACCOUNT_ID` — never hardcode the account ID in source.
+
+### 2. Event helpers (`src/lib/lytics/events.ts`)
+
+All events go through a single `send(event, data)` that merges **base context** (e.g. `session_id`, path, title, timestamp) and calls `window.jstag.send({ _e: event, ... })`. Use `try/catch` — analytics must never break the UI.
+
+Export one function per event type, e.g. `trackPageView`, `trackCtaClick`, `trackNavClick`, `trackFormSubmit`, `trackProductView`, etc., each calling `send()` with **snake_case** event names.
+
+**Remove / avoid** in older implementations:
+
+- `requestIdleCallback` or deferring init until `load` — unnecessary; React mounts after first paint.
+- `history` monkey-patching, `popstate`, custom `lytics:navigation` — use **`usePathname()`** in the provider instead.
+- Pathfora `clearAll` / `loadEntity` — only if you use Lytics Pathfora web personalization.
+- `consent: { disabled: false }` — only if you implement consent management.
+
+### 3. Analytics provider (`src/components/providers/AnalyticsProvider.tsx`)
+
+```tsx
+'use client';
+import { useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
+import { initLytics } from '@/lib/lytics/client';
+import { trackPageView } from '@/lib/lytics/events';
+
+export default function AnalyticsProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const initialized = useRef(false);
+
+  useEffect(() => {
+    if (!initialized.current) {
+      initLytics();
+      initialized.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (pathname) trackPageView(pathname, document.title);
+  }, [pathname]);
+
+  return <>{children}</>;
+}
+```
+
+### 4. Interaction tracking in components
+
+Import helpers and call from handlers:
+
+```tsx
+import { trackCtaClick } from '@/lib/lytics/events';
+
+<button
+  onClick={() => trackCtaClick('Get Started', '/signup', 'hero', 'hero_block')}
+>
+  Get Started
+</button>
+```
+
+### Event naming & context
 
 **Event naming:** `snake_case`, intent-based (not element-based)
+
 - Good: `product_view`, `form_submitted`, `cta_clicked`
 - Bad: `button_click`, `hero_press`
 
-**Required context in every event:**
-- `session_id` (from sessionStorage: `lytics_session_id`)
-- `page_path`, `page_title`, `page_url`
-- `device_type`, `browser`, `timestamp`
+**Typical base context** (attach in `send()`): `session_id` (e.g. sessionStorage `lytics_session_id`), `page_path`, `page_title`, `page_url`, `device_type`, `browser`, `timestamp`.
 
 **Core events to implement:**
 | Event | When | Required Context |
 |-------|------|-----------------|
-| `page_view` | Every route change | page_path, page_title, page_type |
-| `cta_clicked` | Any CTA/button click | cta_text, cta_destination, cta_location, block_type |
+| `page_view` | Route change (provider) | page_path, page_title, page_type (optional) |
+| `cta_clicked` | CTA/button click | cta_text, cta_destination, cta_location, block_type |
 | `product_view` | Product detail page | product_id, product_name, product_type, product_category |
-| `navigation_click` | Nav menu item click | menu_location, menu_item, destination |
+| `navigation_click` | Nav item click | menu_location, menu_item, destination |
 | `form_submitted` | Form completion | form_name, form_location |
 
-**Privacy:** Never track PII. Email only via `identifyUser()` on explicit user actions.
+**Privacy:** Never track PII. Email only via Lytics `identify` on explicit user actions.
+
+**Dual-track (Contentstack Personalize):** Where experiences depend on behavior, also call `Personalize.triggerEvent()` for the same intent — see Phase 11.
 
 ---
 
@@ -677,7 +795,7 @@ node tools/test-connection.js
 # 2. Create taxonomies and terms
 node tools/create-taxonomies.js
 
-# 3. Create modular blocks as global fields
+# 3. Create global fields (Page SEO + modular blocks)
 node tools/create-global-fields.js
 
 # 4. Create content types (references global fields)
@@ -722,7 +840,7 @@ node tools/sync-variant-heroes.js
 | `tools/utils/json-rte-builders.js` | JSON RTE node builders for blog content |
 | `tools/test-connection.js` | Verify API credentials and list existing content |
 | `tools/create-taxonomies.js` | Create taxonomies and terms |
-| `tools/create-global-fields.js` | Create 12 universal modular blocks as global fields |
+| `tools/create-global-fields.js` | Create `page_seo` global field + 12 universal modular blocks |
 | `tools/create-content-types.js` | Create content types using hardened helpers |
 | `tools/seed-content.js` | Seed top-level entries: site_settings, navigation, industry-specific types |
 | `tools/seed-pages.js` | Seed pages with modular block compositions |
@@ -1256,6 +1374,11 @@ Use these as starting points. Customize content types, blocks, and content for e
 - Run `node tools/test-delivery-api.js` to verify delivery API access
 - Verify correct region configuration
 
+### Content type references missing global field `page_seo`
+- Run `node tools/create-global-fields.js` **before** `create-content-types.js` so the **`page_seo`** global field exists.
+- Page types must use `createSEOGlobalFieldReference()` (included automatically in `createPageContentType()`).
+- If a stack was created with an **inline SEO group** and you are migrating: update the content type schema via `create-content-types.js` (with `site_settings` / page types in `UPDATE_ON_EXISTS`), then verify entries in the CMS; editors may need to re-save SEO if the UI flags structure changes.
+
 ### URL field on non-page content type
 - The `url` field is reserved for page content types with `is_page: true`
 - Non-page content types should use `slug` instead
@@ -1307,7 +1430,7 @@ npm run build                  # Production build
 # CMS Tools (run in order for new projects)
 node tools/test-connection.js          # Verify API access
 node tools/create-taxonomies.js        # Create taxonomies + terms
-node tools/create-global-fields.js     # Create modular blocks
+node tools/create-global-fields.js     # Page SEO + modular blocks
 node tools/create-content-types.js     # Create content types
 node tools/seed-content.js             # Seed component entries
 node tools/seed-pages.js               # Seed pages

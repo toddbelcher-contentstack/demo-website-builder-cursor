@@ -255,22 +255,55 @@ function createUrlField() {
   };
 }
 
+/** UID of the reusable SEO global field — created by `create-global-fields.js` before content types. */
+const SEO_GLOBAL_FIELD_UID = 'page_seo';
+
 /**
- * Standard SEO group field.
+ * Single source of truth for SEO field definitions (meta title, description, OG image, etc.).
+ * Used by the `page_seo` global field and by the deprecated inline `createSEOGroup()` helper.
+ */
+function getSEOGlobalFieldSchema() {
+  return [
+    { data_type: 'text', display_name: 'Meta Title', uid: 'meta_title' },
+    { data_type: 'text', display_name: 'Meta Description', uid: 'meta_description', field_metadata: { multiline: true } },
+    {
+      data_type: 'text',
+      display_name: 'Meta Keywords',
+      uid: 'meta_keywords',
+      field_metadata: { description: 'Comma-separated keywords for SEO', multiline: true },
+    },
+    { data_type: 'file', display_name: 'OG Image', uid: 'og_image' },
+    { data_type: 'text', display_name: 'Canonical URL', uid: 'canonical_url' },
+    { data_type: 'boolean', display_name: 'No Index', uid: 'no_index' },
+  ];
+}
+
+/**
+ * Reference the Page SEO global field on a content type (field uid on entries defaults to `seo`).
+ * All page types and `site_settings` should use this instead of duplicating an inline SEO group.
+ *
+ * @param {string} [fieldUid='seo']
+ * @param {string} [displayName='SEO']
+ */
+function createSEOGlobalFieldReference(fieldUid = 'seo', displayName = 'SEO') {
+  return {
+    data_type: 'global_field',
+    display_name: displayName,
+    uid: fieldUid,
+    reference_to: SEO_GLOBAL_FIELD_UID,
+  };
+}
+
+/**
+ * @deprecated Prefer `createSEOGlobalFieldReference()` so SEO is managed from one global field (`page_seo`).
+ * Kept for legacy stacks / manual migrations only.
  */
 function createSEOGroup() {
   return {
     data_type: 'group',
     display_name: 'SEO',
     uid: 'seo',
-    schema: [
-      { data_type: 'text', display_name: 'Meta Title', uid: 'meta_title' },
-      { data_type: 'text', display_name: 'Meta Description', uid: 'meta_description', field_metadata: { multiline: true } },
-      { data_type: 'text', display_name: 'Meta Keywords', uid: 'meta_keywords', field_metadata: { description: 'Comma-separated keywords for SEO', multiline: true } },
-      { data_type: 'file', display_name: 'OG Image', uid: 'og_image' },
-      { data_type: 'text', display_name: 'Canonical URL', uid: 'canonical_url' },
-      { data_type: 'boolean', display_name: 'No Index', uid: 'no_index' },
-    ],
+    schema: getSEOGlobalFieldSchema(),
   };
 }
 
@@ -362,7 +395,7 @@ function createTaxonomyField(_uid, displayName, taxonomyUid, options = {}) {
 
 /**
  * Creates a page content type with enforced correct structure:
- * - Always includes title (with _default: true) + url + SEO + page_sections
+ * - Always includes title (with _default: true) + url + page_sections + SEO (global field ref)
  * - Always sets is_page: true
  * - Extra fields inserted between url and page_sections
  *
@@ -383,7 +416,7 @@ function createPageContentType(uid, title, extraFields = [], blockRefs = [], pag
         createUrlField(),
         ...extraFields,
         createPageSectionsField(blockRefs),
-        createSEOGroup(),
+        createSEOGlobalFieldReference(),
       ],
       options: {
         is_page: true,
@@ -549,6 +582,9 @@ module.exports = {
   // Field Helpers
   createTitleField,
   createUrlField,
+  SEO_GLOBAL_FIELD_UID,
+  getSEOGlobalFieldSchema,
+  createSEOGlobalFieldReference,
   createSEOGroup,
   createCTAGroup,
   createPageSectionsField,

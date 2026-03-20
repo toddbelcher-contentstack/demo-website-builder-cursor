@@ -16,7 +16,7 @@ const {
   updateContentType,
   delay,
   createTitleField,
-  createSEOGroup,
+  createSEOGlobalFieldReference,
   createCTAGroup,
   createPageSectionsField,
   createPageContentType,
@@ -80,7 +80,7 @@ function buildContentTypes() {
           { data_type: 'text', display_name: 'TikTok', uid: 'tiktok' },
         ],
       },
-      createSEOGroup(),
+      createSEOGlobalFieldReference(),
     ]),
 
     // --- Component Types (no URL field) ---
@@ -161,7 +161,7 @@ function buildContentTypes() {
 }
 
 // Content types that should be updated when they already exist
-const UPDATE_ON_EXISTS = new Set(['home_page', 'page', 'blog_post']);
+const UPDATE_ON_EXISTS = new Set(['site_settings', 'home_page', 'page', 'blog_post']);
 
 async function main() {
   console.log('=== Creating Content Types ===\n');

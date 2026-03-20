@@ -96,7 +96,7 @@ Rules activate automatically based on the files you're working with. The main pr
 |------|--------|-------------|
 | 1 | `test-connection.js` | Verify API credentials and environment |
 | 2 | `create-taxonomies.js` | Create blog categories, tags, product categories |
-| 3 | `create-global-fields.js` | Create 12+ universal modular blocks as global fields |
+| 3 | `create-global-fields.js` | Create `page_seo` global field + 12+ universal modular blocks |
 | 4 | `create-content-types.js` | Create page, component, and singleton content types |
 | 5 | `seed-content.js` | Seed site settings, navigation, industry-specific entries |
 | 6 | `seed-pages.js` | Seed pages with modular block compositions |

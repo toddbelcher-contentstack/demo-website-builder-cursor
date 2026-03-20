@@ -1,12 +1,11 @@
 /**
- * Create Global Fields (Modular Blocks)
+ * Create Global Fields (Page SEO + Modular Blocks)
  *
- * Single source of truth for all modular block schemas.
- * Creates each block as a Contentstack Global Field so content types
- * reference them via `reference_to` instead of embedding inline schemas.
+ * Single source of truth for shared CMS field groups.
+ * - **Page SEO** (`page_seo`) — meta tags reused by all page types + `site_settings`
+ * - **Modular blocks** — hero, features, etc.; content types reference via `page_sections`
  *
- * Includes 12 universal blocks. Agents can extend with industry-specific
- * blocks by modifying the EXTRA_BLOCKS array before running.
+ * Agents can extend with industry-specific blocks via EXTRA_BLOCKS.
  *
  * Run BEFORE create-content-types.js:
  *   node tools/create-global-fields.js
@@ -19,6 +18,8 @@ const {
   createCTAGroup,
   createBackgroundStyleField,
   delay,
+  SEO_GLOBAL_FIELD_UID,
+  getSEOGlobalFieldSchema,
 } = require('./utils/api-client');
 
 // ===== Marketplace Extension Discovery =====
@@ -389,10 +390,42 @@ function buildBlock(definition) {
   return definition;
 }
 
+// ===== Page SEO (global field) =====
+
+async function ensurePageSEOGlobalField() {
+  console.log('--- Page SEO global field ---\n');
+  const schema = normalizeSchema(getSEOGlobalFieldSchema());
+  const payload = {
+    global_field: {
+      title: 'Page SEO',
+      uid: SEO_GLOBAL_FIELD_UID,
+      schema,
+    },
+  };
+  try {
+    const result = await createGlobalField(payload);
+    if (result?.alreadyExists) {
+      try {
+        await updateGlobalField(SEO_GLOBAL_FIELD_UID, payload);
+        console.log(`  Updated: ${SEO_GLOBAL_FIELD_UID}\n`);
+      } catch (e) {
+        console.log(`  Exists: ${SEO_GLOBAL_FIELD_UID} (update skipped: ${e.message})\n`);
+      }
+    } else {
+      console.log(`  Created: ${SEO_GLOBAL_FIELD_UID}\n`);
+    }
+  } catch (error) {
+    console.error(`  Failed: ${SEO_GLOBAL_FIELD_UID}: ${error.message}\n`);
+  }
+  await delay(300);
+}
+
 // ===== Main =====
 
 async function main() {
-  console.log('=== Creating Global Fields (Modular Blocks) ===\n');
+  console.log('=== Creating Global Fields (Page SEO + Modular Blocks) ===\n');
+
+  await ensurePageSEOGlobalField();
 
   // Discover the icon extension UID dynamically
   console.log(`Looking up "${ICON_EXTENSION_TITLE}" extension...`);
@@ -444,10 +477,8 @@ async function main() {
   }
 
   console.log('\n=== Global Field Creation Complete ===');
-  console.log(`  Created: ${created}`);
-  console.log(`  Updated: ${updated}`);
-  console.log(`  Skipped: ${skipped}`);
-  console.log(`  Total:   ${BLOCKS.length}`);
+  console.log(`  Page SEO global field: ${SEO_GLOBAL_FIELD_UID} (created/updated above)`);
+  console.log(`  Modular blocks — Created: ${created}, Updated: ${updated}, Skipped: ${skipped}, Total: ${BLOCKS.length}`);
 }
 
 module.exports = { buildUniversalBlocks, buildBlock, EXTRA_BLOCKS, normalizeSchema };

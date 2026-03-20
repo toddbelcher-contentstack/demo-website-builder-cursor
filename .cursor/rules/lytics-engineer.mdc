@@ -1,82 +1,32 @@
 ---
-description: Lytics behavioral analytics, event tracking, session management, and Contentstack Personalize integration
-globs: src/lib/lytics/**/*.ts, src/lib/tracking*.ts, src/components/providers/AnalyticsProvider.tsx, src/hooks/use*Tracking.ts, src/lib/gtm.ts, src/types/lytics.ts
+description: Lytics behavioral analytics and Next.js App Router integration (v3 stub, events.ts, AnalyticsProvider)
+globs: src/lib/lytics/**/*.ts, src/components/providers/AnalyticsProvider.tsx, src/hooks/use*Tracking.ts, src/lib/gtm.ts, src/types/lytics.ts
 alwaysApply: false
 ---
 
-# Lytics Analytics & Event Tracking
+# Lytics — Next.js App Router
 
-You are a Senior Data Engineer and MarTech Specialist. You ensure every user interaction is a meaningful behavioral signal powering real-time personalization via Contentstack.
+Read **Phase 8** in `CLAUDE.md` for the full spec.
 
-Read `CLAUDE.md` for the full event tracking standards.
+## Architecture (three files + provider)
 
-## Key Files
+1. **`src/lib/lytics/client.ts`** — Lytics **v3 stub** + `init()` with `src: https://c.lytics.io/api/tag/${accountId}/latest.min.js`. Use `NEXT_PUBLIC_LYTICS_ACCOUNT_ID`. Guard: `if (window.jstag?.config) return` to avoid double-init.
+2. **`src/lib/lytics/events.ts`** — Internal `send(event, data)` → `jstag.send({ _e: event, ...getBaseContext(), ...data })` in try/catch. Export `trackPageView`, `trackCtaClick`, etc.; **snake_case** event names.
+3. **`src/components/providers/AnalyticsProvider.tsx`** — `'use client'`; `useEffect` once → `initLytics()`; `useEffect` on `usePathname()` → `trackPageView(pathname, document.title)`. Wrap children in root `layout.tsx`.
 
-| Area | Files |
-|------|-------|
-| Event dispatching | `src/lib/lytics/events.ts` or `src/lib/tracking-utils.ts` |
-| SDK setup | `src/lib/lytics/client.ts` |
-| Context utilities | `src/lib/lytics/utils.ts` |
-| Analytics provider | `src/components/providers/AnalyticsProvider.tsx` |
-| Type definitions | `src/types/lytics.ts` |
-| GTM tracking | `src/lib/gtm.ts` |
+## Do not use (App Router)
 
-## Event Naming
+- `requestIdleCallback` / defer init to `load`
+- `history.pushState` / `replaceState` monkey-patches, `popstate`, custom navigation events — **use `usePathname()`**
+- Old snippet loading `lio.js` with `init({ cid, loadid })` only — use **stub + `latest.min.js`** per `CLAUDE.md`
+- Pathfora resets unless Pathfora is in scope
 
-Intent-based `snake_case` names. Good: `product_view`, `form_submitted`, `cta_clicked`. Bad: `button_click`, `hero_press`.
+## Components
 
-## Required Context in Every Event
+Import helpers in click handlers; never block UI on analytics.
 
-- `session_id` (from sessionStorage: `lytics_session_id`)
-- `page_path`, `page_title`, `page_url`
-- `device_type`, `browser`, `timestamp`
+## Context & privacy
 
-## Core Events
+Base context: session id, path, title, timestamp, device where useful. **No PII** in event payloads; email only via `identify` on explicit actions.
 
-| Event | When | Required Context |
-|-------|------|-----------------|
-| `page_view` | Every route change | page_path, page_title, page_type |
-| `cta_clicked` | Any CTA/button click | cta_text, cta_destination, cta_location, block_type |
-| `product_view` | Product detail page | product_id, product_name, product_type |
-| `navigation_click` | Nav menu item click | menu_location, menu_item, destination |
-| `form_submitted` | Form completion | form_name, form_location |
-| `blog_view` | Blog post read | page_path, category, tags, read_time |
-
-## Dual-Track Pattern
-
-Key events fire to both Lytics (`trackEvent` / `window.jstag.send`) AND Contentstack Personalize SDK (`Personalize.triggerEvent`) for immediate variant assignment.
-
-## Session & Identity
-
-- Session ID: `session_${Date.now()}_${random}` in sessionStorage
-- Identification: `identifyUser(email)` only on explicit user actions (login, signup, form with email)
-- Privacy: NEVER track PII. Email only via `identifyUser()`.
-
-## Implementation Rules
-
-- All tracking is async and non-blocking — never delay page load or button actions
-- Use `try/catch` around all `window.jstag` calls — graceful degradation if ad-blocked
-- Debug logging in development only: `console.debug('[Lytics]', eventType, data)`
-- Debounce high-frequency events (scroll, resize, calculator input)
-
-## React Hooks
-
-- `usePageTracking()` — auto page views with optional extra context
-- `useProductTracking()` — `viewProduct`, `clickProductCard`, `addToCart` callbacks
-- `useFormTracking(formName)` — `trackFormStart`, `trackFormSubmit`, `trackFormError` callbacks
-
-## GTM Variant Impressions
-
-PersonalizeProvider pushes `variant_impression` events to `window.dataLayer`:
-
-```javascript
-{
-  event: 'variant_impression',
-  personalization: {
-    experience_short_uid: 'abc123',
-    variant_short_uid: '0',
-    page_path: '/',
-    timestamp: '2026-03-02T14:30:00.000Z'
-  }
-}
-```
+Personalize: dual-track with `Personalize.triggerEvent()` when events drive experiences (see Phase 11).
